@@ -10,6 +10,8 @@ import pandas as pd  # noqa: E402
 class ReportWriter:
     def __init__(self, paths):
         self.paths = paths
+        self.figures = paths.root.parent / "figures"
+        self.figures.mkdir(parents=True, exist_ok=True)
 
     def json(self, name: str, payload: dict) -> None:
         (self.paths.reports / name).write_text(
@@ -44,6 +46,10 @@ HTML-разметка, JSON API; veracity — отклонено {quality['rejec
 **Разбиение:** по страницам в хронологическом порядке первого изменения,
 Train/Valid/Test = {quality['splits']['train']}/{quality['splits']['valid']}/{quality['splits']['test']}.
 
+**Регрессия:** цель `log1p(часы до следующей правки страницы)`, {quality['regression']['rows']} строк
+по {quality['regression']['pages']} страницам; восемь моделей сравниваются через GridSearchCV и
+предсказание baseline; лучшая модель — {quality['regression']['best_model']}.
+
 **Ограничения:** окно наблюдения — последние {params['revisions']} правок на статью; отмена
 определяется по следующей правке приближённо; выборка ограничена моментом сбора; качество модели
 на других периодах и разделах не измерялось.
@@ -59,7 +65,7 @@ Train/Valid/Test = {quality['splits']['train']}/{quality['splits']['valid']}/{qu
         axis.grid(alpha=.25)
         axis.legend()
         figure.tight_layout()
-        figure.savefig(self.paths.reports / "zipf.png", dpi=125)
+        figure.savefig(self.figures / "zipf.png", dpi=125)
         plt.close(figure)
 
         figure, axes = plt.subplots(1, 2, figsize=(11, 4))
@@ -68,5 +74,42 @@ Train/Valid/Test = {quality['splits']['train']}/{quality['splits']['valid']}/{qu
         labels.plot(kind="bar", ax=axes[1], title="Метка отмены правки")
         axes[1].set(xlabel="Метка", ylabel="Правок")
         figure.tight_layout()
-        figure.savefig(self.paths.reports / "activity.png", dpi=125)
+        figure.savefig(self.figures / "activity.png", dpi=125)
         plt.close(figure)
+
+    def regression_plots(self, result: dict) -> None:
+        table = result["table"]
+        figure, axes = plt.subplots(1, 2, figsize=(13, 4.5))
+        axes[0].bar(table["model_name"], table["test_RMSE"], color="steelblue")
+        axes[0].set(title="RMSE на test: меньше — лучше", ylabel="RMSE, log1p(часы)")
+        axes[1].bar(table["model_name"], table["test_R2"], color="seagreen")
+        axes[1].set(title="R2 на test: больше — лучше", ylabel="R2")
+        for axis in axes:
+            axis.tick_params(axis="x", rotation=45, labelsize=8)
+            axis.grid(axis="y", alpha=.25)
+        figure.tight_layout()
+        figure.savefig(self.figures / "regression_models.png", dpi=125)
+        plt.close(figure)
+
+        predictions = result["predictions"]
+        figure, axis = plt.subplots(figsize=(6, 6))
+        axis.scatter(predictions["y_true"], predictions["y_pred"], alpha=.25, s=8)
+        low = min(predictions["y_true"].min(), predictions["y_pred"].min())
+        high = max(predictions["y_true"].max(), predictions["y_pred"].max())
+        axis.plot([low, high], [low, high], color="black", linewidth=1)
+        axis.set(xlabel="Факт: log1p(часы до следующей правки)",
+                 ylabel="Прогноз модели", title=f"Факт против прогноза: {result['best_name']}")
+        axis.grid(alpha=.25)
+        figure.tight_layout()
+        figure.savefig(self.figures / "regression_fact_vs_pred.png", dpi=125)
+        plt.close(figure)
+
+        importance = result["importance"].head(12).sort_values("importance")
+        if not importance.empty:
+            figure, axis = plt.subplots(figsize=(8, 4.5))
+            axis.barh(importance["feature"], importance["importance"], color="indianred")
+            axis.set(xlabel="Важность", title=f"Важность признаков: {result['best_name']}")
+            axis.grid(axis="x", alpha=.25)
+            figure.tight_layout()
+            figure.savefig(self.figures / "regression_importance.png", dpi=125)
+            plt.close(figure)

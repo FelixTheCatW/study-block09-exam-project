@@ -8,6 +8,7 @@ from src.http_client import ApiClient
 from src.labels_ml import BANNED, FEATURES, DatasetBuilder, RevisionDataset
 from src.paths import OutputPaths
 from src.raw_store import RawStore
+from src.regression import TARGET, RegressionExperiment
 from src.report import ReportWriter
 from src.stream_source import StreamSource
 from src.text_stats import TfidfWords, WordCounter, WordStatistics
@@ -111,6 +112,20 @@ class Pipeline:
         self.report.json("model_metrics.json", {"features": FEATURES, "banned": sorted(BANNED),
                                                "kappa": kappa, "metrics": metrics})
 
+        regression = RegressionExperiment(frame).run()
+        regression["table"].to_csv(self.paths.processed / "regression_results.csv", index=False)
+        regression["predictions"].to_csv(self.paths.processed / "regression_predictions.csv", index=False)
+        regression["errors"].head(20).to_csv(self.paths.processed / "regression_largest_errors.csv",
+                                             index=False)
+        regression["importance"].to_csv(self.paths.processed / "regression_importance.csv", index=False)
+        self.report.json("regression_report.json", {
+            "target": TARGET, "rows": regression["rows"], "pages": regression["pages"],
+            "best_model": regression["best_name"],
+            "metrics": regression["table"].set_index("model_name")[
+                ["test_MAE", "test_RMSE", "test_R2", "test_MAE_hours"]].round(4).to_dict("index"),
+            "table": regression["table"].to_dict("records")})
+        self.report.regression_plots(regression)
+
         requests = pd.read_csv(self.paths.raw / "api_requests.csv")
         quality = {"params": manifest["params"],
                    "raw": {"articles": len(articles), "revisions": len(revisions),
@@ -123,7 +138,11 @@ class Pipeline:
                    "splits": {name: len(part) for name, part in splits.items()},
                    "labels": {str(key): int(value)
                               for key, value in labeled["label"].value_counts().items()},
-                   "features": FEATURES}
+                   "features": FEATURES,
+                   "regression": {"best_model": regression["best_name"],
+                                  "rows": regression["rows"],
+                                  "pages": regression["pages"],
+                                  "best_row": regression["table"].iloc[0].to_dict()}}
         reproducible = self.store.verify() and counters[1] == counters[50]
         repro = {"passed": reproducible, "raw_unchanged": self.store.verify(),
                  "chunk_sizes": [1, 10, 50], "files": manifest["files"]}
@@ -132,6 +151,7 @@ class Pipeline:
                    "clean": quality["clean"], "rejected": quality["rejected"],
                    "splits": quality["splits"], "labels": quality["labels"],
                    "words": stats, "kappa": kappa, "metrics": metrics,
+                   "regression": quality["regression"],
                    "output": str(self.paths.root)}
         self.report.json("quality_report.json", quality)
         self.report.json("reproducibility_report.json", repro)

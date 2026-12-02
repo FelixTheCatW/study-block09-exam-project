@@ -8,6 +8,7 @@ import pytest
 from src.labels_ml import FEATURES, DatasetBuilder, RevisionDataset
 from src.paths import OutputPaths
 from src.raw_store import RawStore
+from src.regression import BASELINE, RegressionExperiment
 from src.text_stats import STOPWORDS, Tokenizer, WordCounter, WordStatistics
 from src.validate import Validator
 
@@ -105,6 +106,35 @@ def test_revision_labels_split_and_baseline():
     metrics = builder.baselines(splits)
     assert set(metrics) == {"dummy_most_frequent", "logistic_regression"}
     assert "f1_reverted" in metrics["dummy_most_frequent"]["valid"]
+
+
+def regression_revisions() -> list:
+    rows, stamp = [], pd.Timestamp("2026-11-01T00:00:00Z")
+    for page_id in range(1, 7):
+        gap = pd.Timedelta(hours=page_id * 2)
+        for number in range(10):
+            rows.append({"page_id": page_id, "wiki": "enwiki", "revid": page_id * 100 + number,
+                         "parentid": page_id * 100 + number - 1,
+                         "timestamp": (stamp + gap * number).isoformat(),
+                         "user": f"user{number}", "comment": "правка", "size": 1000 + page_id * 100,
+                         "minor": False, "anon": False, "bot": False, "tags": []})
+    return rows
+
+
+def regression_articles() -> list:
+    return [article(page_id, "enwiki", "данные " * (page_id * 100)) for page_id in range(1, 7)]
+
+
+def test_regression_experiment_selects_best_model():
+    frame = RevisionDataset(regression_revisions(), regression_articles()).frame()
+    result = RegressionExperiment(frame).run()
+    table = result["table"]
+    assert len(table) == 9
+    assert "DummyRegressor_mean_baseline" in set(table["model_name"])
+    assert result["best_name"] != BASELINE
+    assert table["test_RMSE"].is_monotonic_increasing
+    assert table["test_RMSE"].iloc[0] < table["test_RMSE"].iloc[-1]
+    assert len(result["predictions"]) == len(result["errors"])
 
 
 def test_raw_store_writes_reads_and_protects(tmp_path: Path):
