@@ -11,7 +11,9 @@ class ArticleHtml:
             return []
         rows = []
         for heading in self.body.select("div.mw-heading"):
-            tag = heading.select_one("h2, h3, h4")
+            tag = heading.select_one("h2, h3, h4, h5, h6")
+            if tag is None:
+                continue
             parts = []
             for node in heading.next_siblings:
                 if hasattr(node, "get") and "mw-heading" in (node.get("class") or []):

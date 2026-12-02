@@ -25,34 +25,43 @@ class Pipeline:
         self.report = ReportWriter(paths)
 
     def collect(self) -> dict:
-        changes = StreamSource(self.settings.wikis, self.settings.articles,
-                               self.settings.user_agent).collect()
+        staged = self.paths.raw / "stream_changes.jsonl"
+        if staged.exists():
+            changes = [json.loads(line) for line in staged.read_text(encoding="utf-8").splitlines() if line]
+        else:
+            changes = StreamSource(self.settings.wikis, self.settings.articles,
+                                   self.settings.user_agent).collect()
+            staged.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in changes),
+                              encoding="utf-8")
         articles, revisions = [], []
         for change in changes:
             page = self.api.page(change["wiki"], change["title"], self.settings.revisions)
             html = self.api.html(change["wiki"], change["title"])
             parsed = ArticleHtml(html)
             text = page["text"] if len(page["text"]) >= MIN_TEXT else parsed.text()
-            name = f'{change["wiki"]}_{change["page_id"]}.html'
+            page_id = page["pageid"]
+            name = f'{change["wiki"]}_{change["rev_new"]}.html'
             (self.paths.html / name).write_text(html, encoding="utf-8")
-            articles.append({"page_id": change["page_id"], "wiki": change["wiki"],
+            articles.append({"page_id": page_id, "wiki": change["wiki"],
                              "title": page["title"] or change["title"], "text": text,
                              "html": f"html/{name}", "sections": len(parsed.sections()),
                              "links": parsed.links(), "paragraphs": parsed.paragraphs(),
                              "words": len(text.split()),
                              "collected_at": pd.Timestamp.now(tz="UTC").isoformat()})
             for revision in page["revisions"]:
-                revisions.append({"page_id": change["page_id"], "wiki": change["wiki"],
+                revisions.append({"page_id": page_id, "wiki": change["wiki"],
                                   "revid": revision["revid"],
                                   "parentid": revision.get("parentid", 0),
                                   "timestamp": revision["timestamp"],
-                                  "user": revision["user"],
+                                  "user": revision.get("user", ""),
                                   "comment": revision.get("comment", ""),
-                                  "size": revision["size"],
+                                  "size": revision.get("size", 0),
                                   "minor": bool(revision.get("minor", False)),
                                   "anon": bool(revision.get("anon", False)),
                                   "bot": bool(change["bot"]) and revision["revid"] == change["rev_new"],
                                   "tags": revision.get("tags", [])})
+            if len(articles) % 50 == 0:
+                print(f"загружено статей: {len(articles)}", flush=True)
         params = {"wikis": list(self.settings.wikis), "articles": self.settings.articles,
                   "revisions": self.settings.revisions, "stream": "recentchange"}
         return self.store.write(changes, articles, revisions, self.client.log, params)

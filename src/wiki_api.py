@@ -13,7 +13,8 @@ class WikipediaApi:
                   "rvlimit": revisions, "format": "json", "formatversion": 2}
         answer = self.client.get(API[wiki], params)
         page = answer["query"]["pages"][0]
-        return {"title": page.get("title", ""), "text": page.get("extract", ""),
+        return {"pageid": page.get("pageid", 0), "title": page.get("title", ""),
+                "text": page.get("extract", ""),
                 "revisions": page.get("revisions", []), "missing": "missing" in page}
 
     def html(self, wiki: str, title: str) -> str:
