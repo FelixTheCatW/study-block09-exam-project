@@ -14,7 +14,8 @@ def build_parser() -> argparse.ArgumentParser:
     for name in ("collect", "analyze"):
         command = commands.add_parser(name)
         command.add_argument("--wikis", nargs="+", default=["ruwiki", "enwiki"])
-        command.add_argument("--articles", type=int, default=300)
+        command.add_argument("--articles", type=int, default=300,
+                             help="сколько статей собрать; 0 — собирать без ограничения до Ctrl+C")
         command.add_argument("--revisions", type=int, default=100)
         command.add_argument("--delay", type=float, default=0.4)
         command.add_argument("--agent", default="WikiWordStats/1.0 (educational project; student@example.org)")
