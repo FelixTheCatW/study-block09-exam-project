@@ -1,0 +1,26 @@
+__pycache__/
+*.py[cod]
+.venv/
+.idea/
+.pytest_cache/
+.pytest_tmp/
+*.egg-info/
+.ipynb_checkpoints/
+
+# Локальные секреты и окружение не публикуем.
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Полный текст корпуса Handbook собирается локально из D:\study\handbook.
+data/handbook_documents.json
+
+# Сгенерированные данные и отчёты эксперимента 9.12 (результат запуска, не исходники)
+block09_lesson12_standalone_output/
+wiki_stats_output/
+
+# Артефакты сборки и временный бэкап постороннего кода
+build/
+dist/
+_backup_wikipedia/
