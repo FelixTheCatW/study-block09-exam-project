@@ -17,7 +17,7 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--articles", type=int, default=300)
         command.add_argument("--revisions", type=int, default=100)
         command.add_argument("--delay", type=float, default=0.4)
-        command.add_argument("--agent", default="WikiWordStats/1.0 (student project)")
+        command.add_argument("--agent", default="WikiWordStats/1.0 (educational project; student@example.org)")
         command.add_argument("--root", default="wiki_stats_output")
     return parser
 

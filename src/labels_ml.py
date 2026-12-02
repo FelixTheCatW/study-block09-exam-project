@@ -42,7 +42,8 @@ class RevisionDataset:
         both = frame.dropna(subset=["label", "label_comment"])
         if both["label"].nunique() < 2 or both["label_comment"].nunique() < 2:
             return 0.0
-        return round(float(cohen_kappa_score(both["label"], both["label_comment"])), 4)
+        return round(float(cohen_kappa_score(both["label"].astype(int),
+                                            both["label_comment"].astype(int))), 4)
 
     def _by_tags(self, row: pd.Series):
         if not isinstance(row["next_tags"], list):
