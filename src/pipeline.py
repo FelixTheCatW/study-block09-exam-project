@@ -28,48 +28,58 @@ class Pipeline:
     def collect(self) -> dict:
         if (self.paths.raw / "source_manifest.json").exists():
             raise FileExistsError("RAW уже собран: сбор в этот каталог запрещён")
-        staged = self.paths.raw / "stream_changes.jsonl"
-        if staged.exists():
-            changes = [json.loads(line) for line in staged.read_text(encoding="utf-8").splitlines() if line]
-        else:
-            changes = StreamSource(self.settings.wikis, self.settings.articles,
-                                   self.settings.user_agent).collect()
-            staged.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in changes),
-                              encoding="utf-8")
-        articles, revisions = [], []
-        for change in changes:
-            page = self.api.page(change["wiki"], change["title"], self.settings.revisions)
-            html = self.api.html(change["wiki"], change["title"])
-            parsed = ArticleHtml(html)
-            text = page["text"] if len(page["text"]) >= MIN_TEXT else parsed.text()
-            page_id = page["pageid"]
-            name = f'{change["wiki"]}_{change["rev_new"]}.html'
-            (self.paths.html / name).write_text(html, encoding="utf-8")
-            articles.append({"page_id": page_id, "wiki": change["wiki"],
-                             "title": page["title"] or change["title"], "text": text,
-                             "html": f"html/{name}", "sections": len(parsed.sections()),
-                             "links": parsed.links(), "paragraphs": parsed.paragraphs(),
-                             "words": len(text.split()),
-                             "collected_at": pd.Timestamp.now(tz="UTC").isoformat()})
-            for revision in page["revisions"]:
-                revisions.append({"page_id": page_id, "wiki": change["wiki"],
-                                  "revid": revision["revid"],
-                                  "parentid": revision.get("parentid", 0),
-                                  "timestamp": revision["timestamp"],
-                                  "user": revision.get("user", ""),
-                                  "comment": revision.get("comment", ""),
-                                  "size": revision.get("size", 0),
-                                  "minor": bool(revision.get("minor", False)),
-                                  "anon": bool(revision.get("anon", False)),
-                                  "bot": bool(change["bot"]) and revision["revid"] == change["rev_new"],
-                                  "tags": revision.get("tags", [])})
-            if len(articles) % 50 == 0:
-                print(f"загружено статей: {len(articles)}", flush=True)
-        params = {"wikis": list(self.settings.wikis), "articles": self.settings.articles,
-                  "revisions": self.settings.revisions, "stream": "recentchange"}
-        return self.store.write(changes, articles, revisions, self.client.log, params)
+        self.store.clear()
+        collected = 0
+        try:
+            for change in StreamSource(self.settings.wikis, self.settings.articles,
+                                       self.settings.user_agent).changes():
+                self.store.append("stream_changes.jsonl", [change])
+                article, revisions = self._fetch(change)
+                self.store.append("articles.jsonl", [article])
+                self.store.append("revisions.jsonl", revisions)
+                collected += 1
+                if collected % 25 == 0:
+                    print(f"собрано статей: {collected}", flush=True)
+        except KeyboardInterrupt:
+            print(f"сбор остановлен пользователем: {collected} статей", flush=True)
+        params = self._params()
+        return self.store.freeze(params, self.client.log)
+
+    def _params(self) -> dict:
+        return {"wikis": list(self.settings.wikis), "articles": self.settings.articles,
+                "revisions": self.settings.revisions, "stream": "recentchange"}
+
+    def _fetch(self, change: dict) -> tuple:
+        page = self.api.page(change["wiki"], change["title"], self.settings.revisions)
+        html = self.api.html(change["wiki"], change["title"])
+        parsed = ArticleHtml(html)
+        text = page["text"] if len(page["text"]) >= MIN_TEXT else parsed.text()
+        page_id = page["pageid"]
+        name = f'{change["wiki"]}_{change["rev_new"]}.html'
+        (self.paths.html / name).write_text(html, encoding="utf-8")
+        article = {"page_id": page_id, "wiki": change["wiki"],
+                   "title": page["title"] or change["title"], "text": text,
+                   "html": f"html/{name}", "sections": len(parsed.sections()),
+                   "links": parsed.links(), "paragraphs": parsed.paragraphs(),
+                   "words": len(text.split()),
+                   "collected_at": pd.Timestamp.now(tz="UTC").isoformat()}
+        revisions = [{"page_id": page_id, "wiki": change["wiki"],
+                      "revid": revision["revid"],
+                      "parentid": revision.get("parentid", 0),
+                      "timestamp": revision["timestamp"],
+                      "user": revision.get("user", ""),
+                      "comment": revision.get("comment", ""),
+                      "size": revision.get("size", 0),
+                      "minor": bool(revision.get("minor", False)),
+                      "anon": bool(revision.get("anon", False)),
+                      "bot": bool(change["bot"]) and revision["revid"] == change["rev_new"],
+                      "tags": revision.get("tags", [])}
+                     for revision in page["revisions"]]
+        return article, revisions
 
     def analyze(self) -> dict:
+        if not (self.paths.raw / "source_manifest.json").exists():
+            self.store.freeze(self._params(), [])
         changes, articles, revisions, manifest = self.store.read()
         validator = Validator()
         clean_articles, bad_articles = validator.articles(articles)
