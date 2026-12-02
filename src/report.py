@@ -25,8 +25,8 @@ class ReportWriter:
 
 **Метод 5V:** volume — {quality['raw']['articles']} статей и {quality['raw']['revisions']} правок;
 velocity — правки собираются в реальном времени из потока; variety — JSONL потока, CSV метаданных,
-HTML-разметка, JSON API; veracity — {quality['rejected']['articles']} статей и
-{quality['rejected']['revisions']} правок отклонены с причиной; value — частотная картина языка
+HTML-разметка, JSON API; veracity — отклонено {quality['rejected']['articles']} статей и
+{quality['rejected']['revisions']} правок с указанной причиной; value — частотная картина языка
 разделов и предсказуемость отмены правки.
 
 **Связанные источники:** `page_id` связывает статью, HTML и историю правок; `revid`/`parentid`

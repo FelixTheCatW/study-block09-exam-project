@@ -91,7 +91,9 @@ class TfidfWords:
 
     def top(self, wiki: str, limit: int) -> pd.DataFrame:
         texts = [row["text"] for row in self.documents if row["wiki"] == wiki]
-        vectorizer = TfidfVectorizer(min_df=3, max_features=2000)
+        vectorizer = TfidfVectorizer(min_df=3, max_features=2000,
+                                     stop_words=sorted(STOPWORDS[wiki]),
+                                     token_pattern=r"[a-zа-яё]{3,}")
         matrix = vectorizer.fit_transform(texts)
         mean = np.asarray(matrix.mean(axis=0)).ravel()
         names = vectorizer.get_feature_names_out()
