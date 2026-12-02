@@ -25,6 +25,8 @@ class Pipeline:
         self.report = ReportWriter(paths)
 
     def collect(self) -> dict:
+        if (self.paths.raw / "source_manifest.json").exists():
+            raise FileExistsError("RAW уже собран: сбор в этот каталог запрещён")
         staged = self.paths.raw / "stream_changes.jsonl"
         if staged.exists():
             changes = [json.loads(line) for line in staged.read_text(encoding="utf-8").splitlines() if line]
